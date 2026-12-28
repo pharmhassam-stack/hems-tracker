@@ -61,7 +61,7 @@ async function save(next,msg,undo=''){
  }catch(e){
   if(e.status===401)unlock(e.message)
   if(e.status===409)stale=true
-  if(drawer.open)$('#warn').textContent=e.message
+  if(drawer.open){$('#warn').textContent=e.message;drawer.scrollTop=0}
   else notify(e.message)
  }finally{busy=false}
 }
@@ -91,26 +91,26 @@ function eventLine({r,date,type}){
 }
 function overview(){
  const all=events(rows),up=all.filter(e=>e.date>=today()),late=all.filter(e=>e.type!=='Opening'&&e.date<today())
- const next=up.find(e=>e.type==='Deadline'&&!e.r.estimated)||up[0]
+ const next=up.find(e=>e.type==='Deadline')||up[0]
  const r=next?.r
  const tabs=['All dates','Deadlines','Openings','Follow-ups','Past due']
  const list=kind==='Past due'?late.reverse():up.filter(e=>kind==='All dates'||kind===e.type+'s')
- $('#body').innerHTML=`<section class="hero"><div><small>${icon('CalendarClock',16)} ${r?(r.estimated?'Check date':'Next '+next.type.toLowerCase())+' · '+fmt(next.date):'Application tracker'}</small>
+ $('#body').innerHTML=`<section class="hero"><div><small>${icon('CalendarClock',16)} ${r?(r.estimated?'Verify '+next.type.toLowerCase():'Next '+next.type.toLowerCase())+' · '+fmt(next.date):'Application tracker'}</small>
  <h2>${h(r?r.program:'No upcoming dates')}</h2><p>${h(r?r.university:'Add a date to see it here.')}</p>
  ${r?btn('detail','View details','ArrowRight','light',r.id):btn('add','Add programme','Plus','light')}</div></section>
- <div class="metrics">${[['Preparing','In preparation'],['Submitted','Submitted'],['Decisions','Admitted']].map(([k,t],i)=>`<button data-a="nav" data-id="${k}"><i>${icon(groups[k][0],21)}</i><div><span>${t}</span><strong>${rows.filter(i===2?r=>active(r)&&r.status==='Admitted':groups[k][1]).length}</strong></div>${icon('ChevronRight',16)}</button>`).join('')}</div>
+ <div class="metrics">${[['Preparing','In preparation'],['Submitted','Submitted'],['Decisions','Decisions']].map(([k,t],i)=>`<button data-a="nav" data-id="${k}"><i>${icon(groups[k][0],21)}</i><div><span>${t}</span><strong>${rows.filter(groups[k][1]).length}</strong></div>${icon('ChevronRight',16)}</button>`).join('')}</div>
  <div class="sectionHead"><h2>Coming up</h2>${btn('nav','Calendar','CalendarDays','link','Calendar')}</div>
  <div class="tabs">${tabs.map(t=>btn('kind',t+(t==='Past due'&&late.length?' ('+late.length+')':''),'',kind===t?'on':'',t)).join('')}</div>
  <section class="panel">${list.slice(0,8).map(eventLine).join('')||empty('No dates in this view.')}${list.length>8?btn('more','Show all '+list.length+' dates','ChevronRight','more'):''}</section>`
 }
 function calendar(){
  const start=month+'-01',date=new Date(start),offset=(date.getUTCDay()+6)%7
- const all=events(rows).filter(e=>e.date.startsWith(day||month))
+ const agendaItems=events(rows),all=agendaItems.filter(e=>e.date.startsWith(day||month))
  let cells=''
  for(let i=-offset;i<42-offset;i++){
    const d=plus(start,i),out=!d.startsWith(month)
    if(out&&i>26&&(i+offset)%7===0)break
-   const agenda=events(rows).filter(e=>e.date===d)
+   const agenda=agendaItems.filter(e=>e.date===d)
    cells+=out?'<div></div>':`<button class="${day===d?'picked':''} ${d===today()?'today':''}" data-a="day" data-id="${d}">${i+1}<div>${[...new Set(agenda.map(e=>e.type))].map(t=>'<i class="'+t+'"></i>').join('')}</div></button>`
  }
  $('#body').innerHTML=`<section class="panel cal"><div class="sectionHead">${btn('prev','','ChevronLeft','icon','','Previous month')}<h2>${fmt(start,{month:'long',year:'numeric'})}</h2>${btn('next','','ChevronRight','icon','','Next month')}</div><div class="grid">${'Mon Tue Wed Thu Fri Sat Sun'.split(' ').map(d=>'<b>'+d+'</b>').join('')}${cells}</div></section>
@@ -120,7 +120,7 @@ function calendar(){
 const dropdown=(key,title,values,val)=>`<select id="${key}" aria-label="${title}"><option value="">${title}</option>${opts(values,val)}</select>`
 function catalogue(){
  const all=rows.filter(groups[view][1])
- $('#body').innerHTML=`<div class="filters"><label class="search">${icon('Search')}<input id="query" placeholder="Search programmes, notes or universities" value="${h(query)}"></label>
+ $('#body').innerHTML=`<div class="filters"><label class="search">${icon('Search')}<input id="query" placeholder="Search programmes, notes or universities" aria-label="Search programmes" value="${h(query)}"></label>
  ${dropdown('stage','All statuses',stages,stage)}${dropdown('country','All countries',all.map(r=>r.country).sort(),country)}
  ${dropdown('route','All routes',all.map(r=>r.route).sort(),route)}${dropdown('sort','Next date',['University','Programme','Recently submitted','Review flags'],sort)}
  ${btn('clear','Reset','','link')}</div><div id="results"></div>`
@@ -129,7 +129,9 @@ function catalogue(){
 const status=r=>`<span class="badge s${stages.indexOf(r.status)}">${h(r.status)}</span>`
 function results(){
  let data=rows.filter(groups[view][1]).filter(r=>(!stage||stage===r.status)&&(!country||country===r.country)&&(!route||route===r.route)&&(!query||Object.values(r).join(' ').toLowerCase().includes(query.toLowerCase())))
- const upcoming=r=>events([r]).find(e=>e.date>=today())
+ const soon=new Map()
+ for(const e of events(data))if(e.date>=today()&&!soon.has(e.r))soon.set(e.r,e)
+ const upcoming=r=>soon.get(r)
  const value=r=>sort==='University'?r.university:sort==='Programme'?r.program:sort==='Recently submitted'?(r.submittedOn||''):sort==='Review flags'?r.review?'0':'1':upcoming(r)?.date||'9999'
  data.sort((a,b)=>value(a).localeCompare(value(b))*(sort==='Recently submitted'?-1:1))
  $('#results').innerHTML=`<p class="total">${data.length} results</p><div class="panel">${data.map(r=>{
@@ -151,6 +153,7 @@ function details(r){
  <div class="spread">${status(r)}${r.deleted?'':pin(r)}</div><h2>${h(r.program)}</h2><p>${h(r.university)}</p><p>${h([r.country,r.intake].filter(Boolean).join(' · '))}</p>
  ${r.review?'<p class="notice">'+h(r.review)+'</p>':''}
  ${r.deleted?btn('restore','Restore','RotateCcw','primary',r.id):`<div class="actions">${btn('edit','Edit','Pencil','primary',r.id)}${url(r.link,'Open portal')}</div>`}
+ ${active(r)&&!sent(r)&&!decided(r)?btn('submitted','Mark submitted today','CircleCheck','link',r.id):''}
  ${field('Next step',r.next)}
  <div class="dates">${dates.map(([k,v])=>'<div><span>'+k+'</span><b>'+(k==='Submitted'&&!v&&sent(r)?'Yes':fmt(v))+'</b></div>').join('')}</div>
  ${r.estimated?'<p class="notice">Verify dates and requirements before applying. These are from earlier research.</p>':''}
@@ -222,6 +225,7 @@ document.addEventListener('click',async ev=>{
  case 'detail':details(r);break
  case 'edit':edit(r);break
  case 'pin':await modify(r,{pinned:!r.pinned},r.pinned?'Unpinned':'Pinned');break
+ case 'submitted':edit({...r,status:'Applied',submittedOn:today(),submitted:true}); break
  case 'archive':await modify(r,r.status==='Archived'?{status:r.previous||'Watching'}:{previous:r.status,status:'Archived'},r.status==='Archived'?'Unarchived':'Archived');break
  case 'remove':await modify(r,{deleted:true},'Moved to bin',id);break
  case 'restore':await modify(r,{deleted:false},'Programme restored');break
@@ -232,16 +236,16 @@ document.addEventListener('click',async ev=>{
   try{
    preview=parseImport($('#paste').value,rows)
    const {items,skipped,errors}=preview
-   $('#preview').innerHTML=`<h3>${items.length} new · ${skipped.length} duplicates · ${errors.length} invalid</h3>
+   $('#preview').innerHTML=`<h3>${items.length} new · ${skipped.length} duplicate${skipped.length===1?'':'s'} · ${errors.length} invalid</h3>
     <p class="error">${errors.map(h).join('<br>')}</p>
     <div class="sample">${items.map(line).join('')}</div>
     ${skipped.length?'<details><summary>Skipped duplicates</summary>'+skipped.map(line).join('')+'</details>':''}
-    ${items.length?btn('apply','Import '+items.length+' programmes','Check','primary'):''}`
+    ${items.length?btn('apply','Import '+items.length+(items.length===1?' programme':' programmes'),'Check','primary'):''}`
    $('#preview').scrollIntoView({block:'nearest'})
   }catch(e){$('#warn').textContent=e.message}
   break
  }
- case 'apply':if(preview?.items.length)await save([...rows,...preview.items],preview.items.length+' programmes imported');break
+ case 'apply':if(preview?.items.length)await save([...rows,...preview.items],preview.items.length+(preview.items.length===1?' programme imported':' programmes imported'));break
  }
 })
 document.addEventListener('input',e=>{
@@ -266,6 +270,7 @@ document.addEventListener('change',async e=>{
 document.addEventListener('submit',async e=>{
  e.preventDefault()
  if(busy)return
+ drawer.scrollTop=0
  const form=e.target,data=Object.fromEntries(new FormData(form))
  if(form.id==='login'){form.querySelector('button').disabled=true;await start(data.pass);return}
  if(form.id!=='entry')return
